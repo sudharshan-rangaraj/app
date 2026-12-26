@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex">
+<title>Learnly Admin</title>
+<style>
+:root{color-scheme:dark;--bg:#03050a;--solid:#0b101d;--tx:#e9efff;--mut:#98a2c8;--bd:#222b45;--ac:#1766ff;--ac2:#39ff88}
+@media(prefers-color-scheme:light){:root{color-scheme:light;--bg:#eef1fc;--solid:#fff;--tx:#12142e;--mut:#59618a;--bd:#d5daee}}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:1rem/1.6 system-ui,sans-serif;background:var(--bg);color:var(--tx)}
+main{max-width:1000px;margin:auto;padding:24px 16px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:14px 0}
+button,input,textarea,.btn{font:inherit;color:inherit;background:var(--solid);border:1px solid var(--bd);border-radius:10px;padding:8px 14px}
+button,.btn{cursor:pointer;text-decoration:none}button:hover{border-color:var(--ac2)}.on,.go{background:var(--ac);color:#fff}
+:focus-visible{outline:2px solid var(--ac2);outline-offset:2px}
+.panel{background:var(--solid);border:1px solid var(--bd);border-radius:18px;padding:4px 18px}
+.item{display:flex;gap:12px;flex-wrap:wrap;align-items:center;padding:12px 0}.item+.item{border-top:1px solid var(--bd)}
+.grow{flex:1;min-width:220px;overflow-wrap:anywhere}.mut{color:var(--mut)}
+select{font:inherit;color:inherit;background:var(--bg)}dialog{margin:auto;width:min(520px,94vw);background:var(--solid);color:var(--tx);border:1px solid var(--bd);border-radius:18px;padding:20px}
+dialog::backdrop{background:rgba(0,0,0,.7)}
+label{display:block;margin-bottom:10px}label input,label textarea{width:100%;background:var(--bg)}
+</style>
+</head>
+<body>
+<main>
+<div class="row"><h1 class="grow">Learnly Admin</h1><a class="btn" href="index.html">View site</a></div>
+<p id="note" role="status" class="mut"></p>
+<div class="row" id="tabs"></div>
+<div class="row"><input class="grow" id="q" type="search" placeholder="Search" aria-label="Search"><button class="go" id="add">Add new</button></div>
+<div class="panel" id="list"></div>
+<div class="row"><button class="go" id="publish">Publish to GitHub</button><button id="download">Download data.js</button><button id="discard">Discard draft</button></div>
+</main>
+<dialog id="dlg"></dialog>
+<script src="data.js"></script>
+<script>
+const $=s=>document.querySelector(s), dlg=$('#dlg');
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+const note=m=>$('#note').textContent=m;
+const clean=src=>Object.fromEntries(['lectures','resources'].map(t=>[t,((src&&src[t])||[]).map((x,i)=>({...x,id:String(x.id||x.url||t+i)}))]));
+const base=JSON.stringify(clean(window.LMS));
+let data=JSON.parse(base), tab='lectures', query='', draft=null;
+try{draft=JSON.parse(localStorage.getItem('learnly_draft'))}catch{}
+if(draft){data=draft.data;note(draft.base===base?'You have an unpublished draft.':'Warning: data.js has changed since this draft was made. Discard the draft to load the newer file.')}
+
+function save(msg){
+  try{localStorage.setItem('learnly_draft',JSON.stringify({base,data}));note(msg+' Saved as a draft. Publish or download to update the site.')}
+  catch{note(msg+' The draft could not be saved, so publish or download before closing this page.')}
+  render();
+}
+function render(){
+  $('#tabs').innerHTML=Object.keys(data).map(t=>`<button data-tab="${t}" class="${t===tab?'on':''}">${t==='lectures'?'Videos':'Study resources'} (${data[t].length})</button>`).join('');
+  const items=data[tab].filter(x=>[x.title,x.description,x.category].join(' ').toLowerCase().includes(query));
+  $('#list').innerHTML=items.map(x=>`<div class="item"><div class="grow"><b>${esc(x.title)}</b><div class="mut">${esc(x.category)}. ${esc(x.description)}</div><small class="mut">${esc(x.url)}</small></div><button data-edit="${esc(x.id)}">Edit</button><button data-del="${esc(x.id)}">Delete</button></div>`).join('')||'<div class="item mut">No items found.</div>';
+}
+function form(x){
+  const field=(k,l,attr='')=>`<label>${l}<input name="${k}" value="${esc(x?.[k])}" ${attr}></label>`;
+  dlg.innerHTML=`<form><h2>${x?'Edit':'Add'} ${tab==='lectures'?'video':'resource'}</h2>${field('title','Title','required')}<label>Description<textarea name="description">${esc(x?.description)}</textarea></label>${field('category','Category')}${field('url','YouTube or Google Drive link','type="url" required pattern="https://.*"')}${field('added','Date added','type="date"')}${field('module','Module')}${field('order','Learning order','type="number"')}${field('kind','Resource type, such as PDF')}${field('duration','Duration')}${field('difficulty','Difficulty')}${field('thumbnail','Thumbnail image link','type="url"')}<label>Visible on site <select name="enabled"><option value="true">Yes</option><option value="false" ${String(x?.enabled)==='false'?'selected':''}>No</option></select></label><div class="row"><button class="go">Save</button><button type="button" id="cancel">Cancel</button></div></form>`;
+  dlg.showModal();
+  $('#cancel').onclick=()=>dlg.close();
+  dlg.querySelector('form').onsubmit=e=>{
+    e.preventDefault();
+    const v=Object.fromEntries([...new FormData(e.target)].map(([k,val])=>[k,val.trim()]));
+    if(!v.title)return e.target.title.focus();
+    v.category=v.category||'General';v.added=v.added||new Date().toISOString().slice(0,10);
+    if(x)Object.assign(x,v);else data[tab].push({id:tab[0]+Date.now().toString(36),...v});
+    dlg.close();save(x?'Item updated.':'Item added.');
+  };
+}
+const file=()=>'// Managed with admin.html\nwindow.LMS = '+JSON.stringify(data,null,2)+';\n';
+
+function publish(){
+  dlg.innerHTML=`<form><h2>Publish to GitHub</h2><p class="mut">Replaces data.js with ${data.lectures.length} lectures and ${data.resources.length} resources. The token is not stored.</p><label>Owner<input name="owner" value="sudharshan-rangaraj" required></label><label>Repository<input name="repo" value="app" required></label><label>Branch<input name="branch" value="main" required></label><label>Access token<input name="token" type="password" autocomplete="off" required></label><div class="row"><button class="go">Publish</button><button type="button" id="cancel">Cancel</button></div><p id="msg" role="alert"></p></form>`;
+  dlg.showModal();
+  $('#cancel').onclick=()=>dlg.close();
+  dlg.querySelector('form').onsubmit=async e=>{
+    e.preventDefault();
+    const f=Object.fromEntries(new FormData(e.target)), button=e.target.querySelector('.go'), msg=$('#msg');
+    button.disabled=true;msg.textContent='Publishing…';
+    const url=`https://api.github.com/repos/${encodeURIComponent(f.owner)}/${encodeURIComponent(f.repo)}/contents/data.js`;
+    const headers={Authorization:'Bearer '+f.token.trim(),Accept:'application/vnd.github+json'};
+    try{
+      const old=await fetch(url+'?ref='+encodeURIComponent(f.branch),{headers,cache:'no-store'});
+      if(!old.ok&&old.status!==404)throw Error('GitHub returned '+old.status+'. Check the token and repository.');
+      const sha=old.ok?(await old.json()).sha:undefined;
+      const content=btoa([...new TextEncoder().encode(file())].map(b=>String.fromCharCode(b)).join(''));
+      const res=await fetch(url,{method:'PUT',headers,body:JSON.stringify({message:'Update data.js from Learnly Admin',content,sha,branch:f.branch})});
+      if(!res.ok)throw Error('GitHub returned '+res.status+'. The token needs Contents: read and write.');
+      try{localStorage.removeItem('learnly_draft')}catch{}
+      dlg.close();note('Published. The live site updates after GitHub Pages redeploys. Reload this page after that.');
+    }catch(err){msg.textContent=err.message;button.disabled=false}
+  };
+}
+$('#tabs').onclick=e=>{const t=e.target.dataset.tab;if(t){tab=t;render()}};
+$('#q').oninput=e=>{query=e.target.value.toLowerCase();render()};
+$('#add').onclick=()=>form();
+$('#list').onclick=e=>{const {edit,del}=e.target.dataset;
+  if(edit)form(data[tab].find(x=>x.id===edit));
+  if(del&&confirm('Delete this item?')){data[tab]=data[tab].filter(x=>x.id!==del);save('Item deleted.')}
+};
+$('#publish').onclick=publish;
+$('#download').onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([file()],{type:'text/javascript'}));a.download='data.js';a.click()};
+$('#discard').onclick=()=>{if(confirm('Discard unpublished changes?')){try{localStorage.removeItem('learnly_draft')}catch{}location.reload()}};
+if(window.LMS)render();
+else{note('data.js could not be loaded. Put it next to admin.html and reload. Editing is off so your content is not overwritten.');document.querySelectorAll('#add,#publish,#download').forEach(b=>b.disabled=true)}
+</script>
+</body>
+</html>
